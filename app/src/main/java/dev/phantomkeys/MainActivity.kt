@@ -33,16 +33,12 @@ class MainActivity : ComponentActivity() {
     private var analysis: ImageAnalysis? = null
     private var current: Session? = null
     private var completed: Session? = null
-    private var elapsed = 0L
-    private var calibrating = 0L
-    private val calibrationFrames = mutableListOf<Frame>()
     private var lastFrame = 0L
     private var fps = 0f
-    private var lastHit = 0L
     private var unsaved = false
     private var exporting = false
     private var failed = false
-    private var selection = drills.keys.first()
+    private var selection = "A"
     private fun now() = SystemClock.elapsedRealtime()
     private fun dp(n: Int) = (resources.displayMetrics.density*n).roundToInt()
 
@@ -59,16 +55,15 @@ class MainActivity : ComponentActivity() {
         exporting = true
         controls()
         prompt.text = getString(R.string.writing)
-        val length = elapsed
         worker.execute {
             val result = runCatching {
                 val out = checkNotNull(contentResolver.openOutputStream(uri))
-                s.export(out,if (simulated) "SIMULATED" else Build.MODEL,Build.VERSION.SDK_INT,length)
+                s.export(out,if (simulated) "SIMULATED" else Build.MODEL,Build.VERSION.SDK_INT)
             }
             runOnUiThread {
                 exporting = false
                 if(result.isSuccess) unsaved = false
-                prompt.text = if (result.isSuccess) "ZIP saved • Ready for another drill" else "Save failed • Try another folder"
+                prompt.text = if (result.isSuccess) "ZIP saved • Ready for another letter" else "Save failed • Try another folder"
                 controls()
             }
         }
@@ -116,13 +111,20 @@ class MainActivity : ComponentActivity() {
         label("PhantomKeys",22f,Color.WHITE).typeface = Typeface.DEFAULT_BOLD
         info = label(if(simulated) "SIMULATED" else "Starting rear camera…",12f,slate)
         mode = button(getString(R.string.drill,selection)) {
-            val names = drills.keys.toTypedArray()
-            AlertDialog.Builder(this).setTitle("Choose a drill").setItems(names) { _,i ->
-                selection = names[i]
-                mode.text = getString(R.string.drill,selection)
-            }.show()
+            val dialog = AlertDialog.Builder(this).setTitle("Choose a letter").create()
+            val grid = GridLayout(this).apply { columnCount = 7 }
+            for (c in 'A'..'Z') grid.addView(Button(this).apply {
+                text = c.toString()
+                setOnClickListener {
+                    selection = c.toString()
+                    mode.text = getString(R.string.drill,selection)
+                    dialog.dismiss()
+                }
+            },dp(48),dp(48))
+            dialog.setView(ScrollView(this).apply { addView(grid) })
+            dialog.show()
         }
-        prompt = label("Mount above both hands. Start, then rest on ASDF and JKL;",16f,Color.WHITE)
+        prompt = label("Show both hands. Pretend to press only on CLICK.",18f,Color.WHITE)
         prompt.minHeight = dp(56)
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
@@ -130,10 +132,10 @@ class MainActivity : ComponentActivity() {
             panel.addView(this,-1,dp(8))
         }
         raw = label(getString(R.string.initial_raw),14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
-        action = button("Calibrate & start",true) {
+        action = button("Start five rounds",true) {
             when {
                 failed -> recreate()
-                current != null || calibrating != 0L -> stop()
+                current != null -> stop()
                 !simulated && capture == null -> requestCamera()
                 unsaved -> AlertDialog.Builder(this).setTitle("Replace unsaved session?")
                     .setMessage("Export first to keep the previous session.")
@@ -187,11 +189,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun controls() {
-        val busy = current != null || calibrating > 0
+        val busy = current != null
         action.text = when {
             failed -> "Retry"
             busy -> "Stop"
-            else -> "Calibrate & start"
+            else -> "Start five rounds"
         }
         action.isEnabled = !exporting && (simulated || failed || capture != null)
         mode.isEnabled = !busy && !exporting
@@ -200,10 +202,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun begin() {
-        calibrationFrames.clear()
-        monitor.board = null
-        calibrating = now()+5000
-        raw.text = getString(R.string.initial_raw)
+        completed = null
+        unsaved = false
+        current = Session(selection,now())
+        prompt.text = "Rest both hands"
         controls()
     }
 
@@ -215,78 +217,55 @@ class MainActivity : ComponentActivity() {
             getString(R.string.stats,f.hands.size,fps.roundToInt(),f.inferenceMs.roundToInt())
         monitor.image = bitmap
         monitor.frame = f
-        if (calibrating > 0 && f.ms in calibrating-3000..calibrating) {
-            calibrationFrames.add(f)
-        }
-        val s = current
-        if (s != null) {
-            val result = s.accept(f)
-            result?.analysis?.taps?.lastOrNull()?.let {
-                monitor.highlight = it.candidates.firstOrNull()
-                lastHit = now()
-            }
-            val prefix = when (s.calibration?.method) {
-                "default" -> "Default grid • "
-                "approximate" -> "Approx. grid • "
-                else -> ""
-            }
-            raw.text = prefix + getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
-        }
-        if(now()-lastHit>220) monitor.highlight = null
+        current?.accept(f)
         monitor.invalidate()
     }
 
     private val tick = object : Runnable {
         override fun run() {
             val t = now()
-            if (simulated) displayFrame(null,fixture(t))
-            if(calibrating>0) {
-                val left = calibrating-t
-                progress.progress = 1000-(left/5).toInt()
-                prompt.text = getString(R.string.hold,(left+999)/1000)
-                if(left<=0) {
-                    calibrating = 0
-                    val result = calibrate(calibrationFrames)
-                    if (result == null) {
-                        prompt.text = getString(R.string.adjust)
-                    } else {
-                        monitor.board = result.board
-                        current = Session(selection,result.board,t,result)
-                        completed = null
-                        unsaved = false
-                    }
-                    controls()
-                }
-            }
             current?.let { s ->
-                val ms = t-s.start
-                progress.progress = (1000*ms/s.duration).toInt()
-                val step = s.schedule.firstOrNull { ms < it.end }
-                if (step == null) stop() else {
-                    val cue = step.cue
-                    val beat = ms-step.start
-                    val text = if (cue.beats) getString(R.string.beat,cue.label,1+beat/1000)
-                        else getString(R.string.timed,cue.label,(step.end-ms+999)/1000)
-                    prompt.text = cue.expected?.takeIf { it.isNotEmpty() }?.let { getString(R.string.target,text,it) } ?: text
-                    prompt.setTextColor(if(cue.beats && beat%1000<300) mint else Color.WHITE)
+                s.advance(t)
+                if(s.complete) stop() else {
+                    val w = s.active
+                    val click = w.stage == Stage.CLICK
+                    prompt.setTextColor(if(click) ink else Color.WHITE)
+                    prompt.setBackgroundColor(if(click) mint else ink)
+                    prompt.text = when(w.stage) {
+                        Stage.BEFORE -> "Before • Rest both hands"
+                        Stage.CLICK -> "CLICK   ${s.mode}   •   once"
+                        Stage.AFTER -> "After • Return to rest"
+                    }
+                    raw.text = "Round ${w.round}/5  •  ${s.frames.size} frames"
+                    progress.progress = ((t-w.start)*1000/w.stage.duration).toInt()
                 }
             }
-            clock.postDelayed(this,60)
+            if(simulated) displayFrame(null,fixture(t))
+            clock.postDelayed(this,50)
         }
     }
 
     private fun stop() {
-        if(calibrating>0) prompt.text = getString(R.string.cancelled)
-        calibrating = 0
         current?.let { s ->
-            elapsed = minOf(now()-s.start,s.duration)
-            completed = s
+            val finished = s.complete
+            s.active.end = now()
             current = null
-            unsaved = true
+            val visible = s.frames.count { it.hands.isNotEmpty() }
+            val both = s.frames.count { it.hands.size==2 }
+            if(visible>0) {
+                completed = s
+                unsaved = true
+            }
             prompt.setTextColor(Color.WHITE)
-            val n = s.samples.size
-            val both = s.samples.count { it.frame.hands.size==2 }
-            prompt.text = getString(R.string.summary,n,100*both/maxOf(n,1),s.samples.sumOf { it.analysis.taps.size })
+            prompt.setBackgroundColor(ink)
+            prompt.text = when {
+                visible==0 -> "No hands recorded. Check the preview and retry."
+                both==0 -> "Only one hand tracked at a time"
+                !finished -> "Stopped early • Partial recording"
+                else -> "Recording complete • ${s.mode}"
+            }
+            raw.text = "$both / ${s.frames.size} frames with both hands"
+            progress.progress = if(finished) 1000 else 0
         }
         controls()
     }
@@ -297,7 +276,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         clock.removeCallbacks(tick)
-        if(current!=null || calibrating>0) stop()
+        if(current!=null) stop()
         super.onPause()
     }
     override fun onDestroy() {
