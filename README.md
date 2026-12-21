@@ -71,3 +71,13 @@ The first build needs internet for dependencies and Google's [Hand Landmarker mo
 4. **Performance and portability** — Profile sustained sessions on the Note20, improve camera geometry, and evaluate moving first-person views for future glasses.
 
 The recognition code in Engine.kt and session logic in Session.kt use plain Kotlin/JVM. Android camera, visualization and storage UI are separate so later replay tools can use the same detector.
+
+### Check an exported session locally
+
+From the project root, supply the absolute path to a trusted schema 1 ZIP outside the repository.
+
+```sh
+PHANTOM_SESSION="/absolute/path/to/session.zip" ./gradlew :app:testDebugUnitTest --tests '*ReplayTest' --rerun-tasks --info
+```
+
+The smoke test reconstructs frames from the archive, checks that the default detector reproduces the recorded events and prints tap counts for three thresholds. Without an archive it uses a synthetic fixture. Counts alone do not establish accuracy. The test reads ZIP entries directly without extracting them.
