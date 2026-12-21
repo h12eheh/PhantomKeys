@@ -29,7 +29,7 @@ class Capture(private val context: Context, val deliver: (Bitmap,Frame) -> Unit,
         try {
             if (failed) return
             val tracker = model ?: create().also { model = it }
-            val ms = SystemClock.elapsedRealtime()
+            val ms = SystemClock.uptimeMillis()
             val rotation = image.imageInfo.rotationDegrees
             val source = image.toBitmap()
             val upright = if (rotation == 0) source else Bitmap.createBitmap(source,0,0,

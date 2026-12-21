@@ -38,8 +38,8 @@ class MainActivity : ComponentActivity() {
     private var unsaved = false
     private var exporting = false
     private var failed = false
-    private var selection = "A"
-    private fun now() = SystemClock.elapsedRealtime()
+    private var verified = false
+    private fun now() = SystemClock.uptimeMillis()
     private fun dp(n: Int) = (resources.displayMetrics.density*n).roundToInt()
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 exporting = false
                 if(result.isSuccess) unsaved = false
-                prompt.text = if (result.isSuccess) "ZIP saved • Ready for another letter" else "Save failed • Try another folder"
+                prompt.text = if (result.isSuccess) "ZIP saved • Session exported" else "Save failed • Try another folder"
                 controls()
             }
         }
@@ -110,33 +110,39 @@ class MainActivity : ComponentActivity() {
         }
         label("PhantomKeys",22f,Color.WHITE).typeface = Typeface.DEFAULT_BOLD
         info = label(if(simulated) "SIMULATED" else "Starting rear camera…",12f,slate)
-        mode = button(getString(R.string.drill,selection)) {
-            val dialog = AlertDialog.Builder(this).setTitle("Choose a letter").create()
-            val grid = GridLayout(this).apply { columnCount = 7 }
-            for (c in 'A'..'Z') grid.addView(Button(this).apply {
-                text = c.toString()
-                setOnClickListener {
-                    selection = c.toString()
-                    mode.text = getString(R.string.drill,selection)
-                    dialog.dismiss()
-                }
-            },dp(48),dp(48))
-            dialog.setView(ScrollView(this).apply { addView(grid) })
-            dialog.show()
+        mode = button("Reset borders") {
+            if(monitor.board.next==null && monitor.image!=null) {
+                AlertDialog.Builder(this).setTitle("Keyboard borders")
+                    .setMessage("For light keys, move hands away before scanning. Check the fit afterward.")
+                    .setPositiveButton("Snap to gaps") { _,_-> monitor.board.snap(monitor.image!!); monitor.invalidate() }
+                    .setNegativeButton("Reset") { _,_-> reset() }.show()
+            } else reset()
         }
-        prompt = label("Show both hands. Pretend to press only on CLICK.",18f,Color.WHITE)
+        prompt = label("Tap the center of Q in the preview",18f,Color.WHITE)
+        monitor.onAnchor = { valid ->
+            val next=monitor.board.next
+            prompt.text=when {
+                !valid -> "Try again • Tap Q in preview"
+                next!=null -> "Tap the center of $next in the preview"
+                else -> "Check borders. Press SPACE on the connected keyboard."
+            }
+            if(next==null) mode.text="Scan gaps / reset borders"
+            controls()
+        }
         prompt.minHeight = dp(56)
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progressTintList = android.content.res.ColorStateList.valueOf(mint)
             panel.addView(this,-1,dp(8))
         }
-        raw = label(getString(R.string.initial_raw),14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
-        action = button("Start five rounds",true) {
+        raw = label("Connect USB or Bluetooth keyboard",14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
+        action = button("Start training",true) {
             when {
                 failed -> recreate()
                 current != null -> stop()
                 !simulated && capture == null -> requestCamera()
+                monitor.board.next!=null -> return@button
+                !verified -> return@button
                 unsaved -> AlertDialog.Builder(this).setTitle("Replace unsaved session?")
                     .setMessage("Export first to keep the previous session.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Replace") { _,_ -> begin() }.show()
@@ -145,7 +151,7 @@ class MainActivity : ComponentActivity() {
         }
         save = button("Export ZIP") {
             val tag = if(simulated) "SIMULATED" else "PhantomKeys"
-            document.launch("${tag}_${completed?.mode?.replace(' ','_')}_${System.currentTimeMillis()}.zip")
+            document.launch("${tag}_Training_${System.currentTimeMillis()}.zip")
         }
         setContentView(root)
         controls()
@@ -193,18 +199,51 @@ class MainActivity : ComponentActivity() {
         action.text = when {
             failed -> "Retry"
             busy -> "Stop"
-            else -> "Start five rounds"
+            else -> "Start training"
         }
-        action.isEnabled = !exporting && (simulated || failed || capture != null)
+        action.isEnabled = !exporting && (failed || busy || (verified && monitor.board.next==null && (simulated || capture != null)))
         mode.isEnabled = !busy && !exporting
         save.isEnabled = !busy && !exporting && completed != null
         for (b in listOf(action,mode,save)) b.alpha = if(b.isEnabled) 1f else .45f
     }
 
+    private fun reset() {
+        monitor.board.taps.clear()
+        monitor.invalidate()
+        verified=false
+        mode.text="Reset borders"
+        prompt.text="Tap the center of Q in the preview"
+        controls()
+    }
+
+    private fun recentHands()=if(now()-lastFrame<400) monitor.frame?.hands?.size ?: 0 else 0
+
+    override fun dispatchKeyEvent(event: KeyEvent):Boolean {
+        if(!::monitor.isInitialized || monitor.board.next!=null || exporting ||
+            (!simulated && (event.device?.isVirtual!=false || event.flags and KeyEvent.FLAG_SOFT_KEYBOARD!=0)))
+            return super.dispatchKeyEvent(event)
+        val key=when(event.keyCode) {
+            KeyEvent.KEYCODE_SPACE -> ' '
+            in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> 'A'+(event.keyCode-KeyEvent.KEYCODE_A)
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if(event.repeatCount!=0 || event.action==KeyEvent.ACTION_MULTIPLE) return true
+        val down=event.action==KeyEvent.ACTION_DOWN
+        val session=current
+        if(session!=null) session.key(event.eventTime,key,down,recentHands())
+        else if(!verified && key==' ' && down) {
+            verified=true
+            prompt.text="Keyboard ready • Start with 12s of hovering"
+            raw.text="Use index fingers and thumbs for space"
+            controls()
+        }
+        return true
+    }
+
     private fun begin() {
         completed = null
         unsaved = false
-        current = Session(selection,now())
+        current = Session(now(),monitor.board.csv())
         prompt.text = "Rest both hands"
         controls()
     }
@@ -217,7 +256,7 @@ class MainActivity : ComponentActivity() {
             getString(R.string.stats,f.hands.size,fps.roundToInt(),f.inferenceMs.roundToInt())
         monitor.image = bitmap
         monitor.frame = f
-        current?.accept(f)
+        current?.let { if(f.ms>=it.start) it.frames.add(f) }
         monitor.invalidate()
     }
 
@@ -225,19 +264,20 @@ class MainActivity : ComponentActivity() {
         override fun run() {
             val t = now()
             current?.let { s ->
-                s.advance(t)
-                if(s.complete) stop() else {
-                    val w = s.active
-                    val click = w.stage == Stage.CLICK
-                    prompt.setTextColor(if(click) ink else Color.WHITE)
-                    prompt.setBackgroundColor(if(click) mint else ink)
-                    prompt.text = when(w.stage) {
-                        Stage.BEFORE -> "Before • Rest both hands"
-                        Stage.CLICK -> "CLICK   ${s.mode}   •   once"
-                        Stage.AFTER -> "After • Return to rest"
+                if(t>=s.finishAt || s.frames.size>=16000 || t-s.start>=900000) stop() else {
+                    monitor.target=if(t>=s.typing) s.expected else null
+                    val tracked=recentHands()
+                    prompt.text=when {
+                        s.complete -> "Rest hands • Finishing…"
+                        tracked==0 -> "Bring hands into view"
+                        t<s.typing -> "Hover and reach without pressing • ${(s.typing-t+999)/1000}s"
+                        else -> "Type   " + s.target.drop(s.cursor).take(16).replace(' ','␣')
                     }
-                    raw.text = "Round ${w.round}/5  •  ${s.frames.size} frames"
-                    progress.progress = ((t-w.start)*1000/w.stage.duration).toInt()
+                    raw.text=when {
+                        t<s.typing -> "Next • Index fingers + thumbs for space"
+                        else -> "${s.cursor}/${s.target.length}   Next  ${if(s.expected==' ') "SPACE" else s.expected ?: "✓"}  •  Last  ${s.strokes.lastOrNull{it.down}?.key?.let{if(it==' ') "SPACE" else it.toString()} ?: "–"}"
+                    }
+                    progress.progress=s.cursor*1000/s.target.length
                 }
             }
             if(simulated) displayFrame(null,fixture(t))
@@ -248,7 +288,7 @@ class MainActivity : ComponentActivity() {
     private fun stop() {
         current?.let { s ->
             val finished = s.complete
-            s.active.end = now()
+            monitor.target=null
             current = null
             val visible = s.frames.count { it.hands.isNotEmpty() }
             val both = s.frames.count { it.hands.size==2 }
@@ -262,7 +302,7 @@ class MainActivity : ComponentActivity() {
                 visible==0 -> "No hands recorded. Check the preview and retry."
                 both==0 -> "Only one hand tracked at a time"
                 !finished -> "Stopped early • Partial recording"
-                else -> "Recording complete • ${s.mode}"
+                else -> "Complete • Export ZIP now"
             }
             raw.text = "$both / ${s.frames.size} frames with both hands"
             progress.progress = if(finished) 1000 else 0

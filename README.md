@@ -1,21 +1,16 @@
-# PhantomKeys • 0.3.0
+# PhantomKeys • 0.4.0
 
-An offline Android motion recorder for the Galaxy Note20. This version starts fresh. It has no keyboard calibration, tap detection, key predictions or autocorrection.
+Offline training recorder for the Galaxy Note20 and a standard physical QWERTY keyboard. Collect synchronized movement and key labels in one session. Recognition remains off.
 
-## Record a letter
+1. Connect a Bluetooth or USB keyboard to Android. Mount the phone in landscape, wrists at the bottom of the rear camera image.
+2. Tap the centers of Q, P, M and Z in order on the preview. Check the projected letter and space borders. For light keys with dark gaps, optionally clear your hands and choose **Scan gaps / reset borders → Snap to gaps**. Reset if the fit is off. Keep the phone and keyboard fixed.
+3. Press physical Space to check input. Tap **Start training**. Hover and reach for 12 seconds without pressing.
+4. Follow the highlighted keys using index fingers and thumbs for space. The first character is next. A wrong letter stays in the log and leaves the prompt unchanged. If hands disappear, bring them back and repeat the highlighted key.
+5. Stay in the app through the final rest. Tap **Export ZIP** before closing. Stop or leaving the foreground ends recording early. Partial recordings with visible hands can be exported. Recording stops at 15 minutes or 16,000 frames.
 
-1. Mount the phone above the table in landscape with wrists at the bottom of the rear camera view. Check that both hand skeletons are visible.
-2. Tap **Letter** and pick A–Z. Tap **Start five rounds**. Each round uses the same letter.
-3. **Before** (2.5 s) — Rest naturally. **CLICK** (1.2 s) — Pretend to press the chosen letter once, using the finger you naturally would. **After** (1.8 s) — Return to rest. Do this five times. All ten fingers are observed throughout when visible.
-4. Check the count of frames with both hands. Export the ZIP before replacing the recording or leaving the app. No visible hands means no export. Stop or background the app to end early. The last window may be partial.
-5. Share the ZIP privately and mention any missed cues. Avoid posting personal recordings to GitHub.
+## Data
 
-## What the ZIP contains
-
-- **cues.csv** records the intended letter, round, stage, actual UI timer boundaries in milliseconds from start, tracking coverage, device model and Android API.
-- **motion.csv** records frames by analysis start time with camera sensor timestamps, frame size, rotation, stage and all 21 landmarks per visible hand. Empty frames preserve tracking gaps. Slots are frame-local. The model's handedness label may be inverted on a rear camera. Its score describes handedness. X and Y are normalized to the rotated frame and Z is relative to the wrist.
-
-CLICK is a prompt. It cannot establish when or whether contact happened. Frame timing includes camera pipeline uncertainty. The app saves no images or audio and requests no internet access. The ZIP is unencrypted. Use local storage to avoid cloud sync.
+Only type the exercise. The ZIP contains all A–Z and space presses and releases during recording, including mistakes, in keys.csv. motion.csv contains normalized upright hand landmarks and camera timestamps. layout.csv contains estimated key centers. session.txt contains progress and the target. Key and frame times use Android uptime relative to session start. Camera delivery and Bluetooth delays can shift alignment. No video or audio is saved. Keep exports private.
 
 ## Build
 

@@ -4,31 +4,30 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-enum class Stage(val duration: Long) { BEFORE(2500), CLICK(1200), AFTER(1800) }
-data class Window(val round: Int, val stage: Stage, val start: Long, var end: Long = Long.MAX_VALUE)
-
-class Session(val mode: String, val start: Long) {
-    init { require(mode.length == 1 && mode.first() in 'A'..'Z') }
-    val windows = mutableListOf(Window(1,Stage.BEFORE,start))
+data class Stroke(val ms:Long,val key:Char,val down:Boolean,val expected:Char?,val tracked:Int)
+class Session(val start:Long,val layout:String) {
     val frames = mutableListOf<Frame>()
-    val active get() = windows.last()
-    val complete get() = active.round == 5 && active.stage == Stage.AFTER && active.end != Long.MAX_VALUE
-
-    // Log actual UI cue changes. Never skip a cue after a delayed UI tick.
-    fun advance(now: Long) {
-        val w = active
-        if (w.end != Long.MAX_VALUE || now-w.start < w.stage.duration) return
-        w.end = now
-        if (complete) return
-        val next = (w.stage.ordinal+1)%3
-        windows.add(Window(w.round + if(next==0) 1 else 0,Stage.values()[next],now))
+    val strokes = mutableListOf<Stroke>()
+    private val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    val drills = listOf(alphabet, "QWERTYUIOP ASDFGHJKL ZXCVBNM",
+        "MNBVCXZ LKJHGFDSA POIUYTREWQ", "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG",
+        "PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS", "HOW QUICKLY DAFT JUMPING ZEBRAS VEX")
+    val target = drills.joinToString(" ")
+    var cursor = 0
+    var finishAt = Long.MAX_VALUE
+    val complete get() = cursor == target.length
+    val expected get() = target.getOrNull(cursor)
+    val typing get() = start+12000
+    fun key(ms:Long,k:Char,down:Boolean,tracked:Int) {
+        if(ms<start) return
+        val want = if(ms>=typing) expected else null
+        strokes.add(Stroke(ms,k,down,want,tracked))
+        if(down && k==want && tracked>0) {
+            cursor++
+            if(complete) finishAt=ms+1800
+        }
     }
-
-    fun accept(f: Frame) {
-        if (f.ms >= start && f.ms < active.end) frames.add(f)
-    }
-
-    fun export(output: OutputStream, device: String, api: Int) {
+    fun export(output: OutputStream, device: String, api:Int) {
         ZipOutputStream(output.buffered()).use { zip ->
             val out = zip.bufferedWriter()
             fun file(name: String, body: () -> Unit) {
@@ -37,19 +36,20 @@ class Session(val mode: String, val start: Long) {
                 out.flush()
                 zip.closeEntry()
             }
-            file("cues.csv") {
-                out.appendLine("letter,round,stage,start_ms,end_ms,frames,both_hands,source,api")
-                val source = device.replace(Regex("[^A-Za-z0-9_-]"),"_")
-                for(w in windows) {
-                    val data = frames.filter { it.ms in w.start until w.end }
-                    out.appendLine("$mode,${w.round},${w.stage},${w.start-start},${w.end-start},${data.size},${data.count { it.hands.size==2 }},$source,$api")
-                }
+            file("session.txt") {
+                out.appendLine("$device API $api\nCorrect $cursor of ${target.length}\n$target")
+                out.appendLine("Relative milliseconds from uptime. Hover 0-11999, then type. Frame ms is analyzer entry. Key ms is Android event time. Coordinates normalized to upright image.")
+            }
+            file("layout.csv") { out.append(layout) }
+            file("keys.csv") {
+                out.appendLine("ms,key,action,expected,recent_hands")
+                fun name(c:Char?)=if(c==' ') "SPACE" else c?.toString().orEmpty()
+                for(e in strokes) out.appendLine("${e.ms-start},${name(e.key)},${if(e.down) "DOWN" else "UP"},${name(e.expected)},${e.tracked}")
             }
             file("motion.csv") {
-                out.appendLine("frame,ms,sensor_ns,letter,round,stage,hands,width,height,rotation,slot,model_label,label_score,landmark,x,y,z")
+                out.appendLine("frame,ms,sensor_ns,hands,width,height,rotation,slot,model_label,label_score,landmark,x,y,z")
                 frames.forEachIndexed { id,f ->
-                    val w = windows.last { it.start <= f.ms }
-                    val row = "$id,${f.ms-start},${f.sensorNs},$mode,${w.round},${w.stage},${f.hands.size},${f.width},${f.height},${f.rotation}"
+                    val row = "$id,${f.ms-start},${f.sensorNs},${f.hands.size},${f.width},${f.height},${f.rotation}"
                     if(f.hands.isEmpty()) out.appendLine("$row,,,,,,,")
                     f.hands.forEachIndexed { slot,h ->
                         h.points.forEachIndexed { i,p ->

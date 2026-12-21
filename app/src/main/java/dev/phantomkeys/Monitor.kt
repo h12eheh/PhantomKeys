@@ -15,6 +15,21 @@ class Monitor(context: Context) : View(context) {
     }
     var image: Bitmap? = null
     var frame: Frame? = null
+    val board=Board()
+    var target:Char?=null
+    var onAnchor:((Boolean)->Unit)?=null
+    override fun onTouchEvent(event:android.view.MotionEvent):Boolean {
+        val f=frame ?: return false
+        if(board.next==null) return false
+        if(event.action==android.view.MotionEvent.ACTION_UP) {
+            val scale=minOf(width.toFloat()/f.width,height.toFloat()/f.height)
+            val x=(event.x-width/2f)/(scale*f.width)+.5f
+            val y=(event.y-height/2f)/(scale*f.height)+.5f
+            if(x in 0f..1f && y in 0f..1f) onAnchor?.invoke(board.add(x,y))
+            invalidate()
+        }
+        return true
+    }
 
     override fun onDraw(canvas: Canvas) {
         val f = frame ?: return
@@ -25,6 +40,7 @@ class Monitor(context: Context) : View(context) {
         canvas.clipRect(0,0,f.width,f.height)
         bounds.set(0,0,f.width,f.height)
         image?.let { canvas.drawBitmap(it,null,bounds,brush) }
+        board.draw(canvas,f.width,f.height,target)
         for (hand in f.hands) {
             val points = hand.points
             brush.color = if(points[9].x < .5) mint else Color.rgb(126,190,255)

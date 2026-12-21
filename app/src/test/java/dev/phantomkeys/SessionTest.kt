@@ -1,38 +1,27 @@
 package dev.phantomkeys
-
-import org.junit.Assert.*
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.util.zip.ZipInputStream
+import org.junit.Assert.*
+import java.io.*
+import java.util.zip.*
 
 class SessionTest {
-    @Test fun fiveCompleteRounds() {
-        val s = Session("K",100)
-        repeat(15) { s.advance(s.active.start+s.active.stage.duration) }
-        assertTrue(s.complete)
-        assertEquals(27600L,s.active.end)
-        assertEquals(5,s.windows.count { it.stage == Stage.CLICK })
-    }
-
-    @Test fun delayedFramesAndGaps() {
-        val s = Session("K",100)
-        s.advance(2700)
-        val h = Hand(List(21) { Point(.3f,.5f,.1f) },"Left",.9f)
-        s.accept(Frame(2699,640,480,listOf(h,h),5f,0,10,0))
-        s.accept(Frame(2700,640,480,emptyList(),5f,0,11,0))
-        s.advance(3900)
-        s.active.end = 4100
-        val bytes = ByteArrayOutputStream()
-        s.export(bytes,"SIMULATED",30)
-        ZipInputStream(bytes.toByteArray().inputStream()).use {
-            assertEquals("cues.csv",it.nextEntry.name)
-            assertTrue(it.readBytes().decodeToString().contains("K,1,CLICK,2600,3800,1,0"))
-            assertEquals("motion.csv",it.nextEntry.name)
-            val rows=it.readBytes().decodeToString().trim().lines()
-            assertEquals(44,rows.size)
-            assertTrue(rows[42].contains("K,1,BEFORE,2"))
-            assertTrue(rows.last().contains("K,1,CLICK,0"))
-            assertTrue(rows.all { row -> row.split(',').size == 17 })
+    @Test fun fullRun() {
+        val s=Session(100,"key,x,y")
+        s.key(110,'A',true,2)
+        s.key(12100,'A',true,0)
+        s.key(12101,'B',true,2)
+        assertEquals(0,s.cursor)
+        s.target.forEachIndexed { i,c ->
+            s.key(12200+i*200L,c,true,2)
+            s.key(12250+i*200L,c,false,2)
         }
+        assertTrue(s.complete)
+        val out=ByteArrayOutputStream()
+        s.export(out,"test",30)
+        val zip=ZipInputStream(out.toByteArray().inputStream())
+        val files=generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes().decodeToString() }
+        assertEquals(4,files.size)
+        assertTrue(files.getValue("keys.csv").contains("12100,A,DOWN,A,2"))
+        assertTrue(files.getValue("keys.csv").contains("SPACE,UP"))
     }
 }

@@ -16,6 +16,7 @@ import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk=[30], qualifiers="land")
 class FlowTest {
     private fun texts(v: View): List<TextView> = when(v) {
@@ -32,13 +33,21 @@ class FlowTest {
         fun button(label: String) = views.first { it.text.toString() == label }
         fun advance(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(seconds,TimeUnit.SECONDS)
         assertFalse(button("Export ZIP").isEnabled)
-        button("Start five rounds").performClick()
         advance(1)
-        assertTrue(views.any { it.text.contains("Rest both hands") })
-        advance(2)
-        assertTrue(views.any { it.text.contains("CLICK") })
-        advance(26)
-        assertTrue(views.any { it.text.contains("frames with both hands") })
+        val monitor=ReflectionHelpers.getField<Monitor>(a,"monitor")
+        for((x,y) in listOf(.1f to .3f,.8f to .3f,.63f to .5f,.16f to .5f))
+            monitor.onAnchor!!.invoke(monitor.board.add(x,y))
+        fun press(code:Int)=a.dispatchKeyEvent(android.view.KeyEvent(android.os.SystemClock.uptimeMillis(),android.os.SystemClock.uptimeMillis(),0,code,0))
+        press(62)
+        button("Start training").performClick()
+        advance(1)
+        assertTrue(views.joinToString { it.text }, views.any { it.text.contains("Hover") })
+        advance(12)
+        press(29)
+        advance(1)
+        assertTrue(views.joinToString { it.text }, views.any { it.text.contains("Next  B") })
+        button("Stop").performClick()
+        assertTrue(views.joinToString { it.text }, views.any { it.text.contains("frames with both hands") })
         assertTrue(button("Export ZIP").isEnabled)
         button("Export ZIP").performClick()
         val intent = shadowOf(a).nextStartedActivity
