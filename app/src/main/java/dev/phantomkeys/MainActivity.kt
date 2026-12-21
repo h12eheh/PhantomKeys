@@ -225,11 +225,12 @@ class MainActivity : ComponentActivity() {
                 monitor.highlight = it.candidates.firstOrNull()
                 lastHit = now()
             }
-            raw.text = when (s.calibration?.method) {
-                "default" -> getString(R.string.default_grid)
-                "approximate" -> getString(R.string.estimate)
-                else -> getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
+            val prefix = when (s.calibration?.method) {
+                "default" -> "Default grid • "
+                "approximate" -> "Approx. grid • "
+                else -> ""
             }
+            raw.text = prefix + getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
         }
         if(now()-lastHit>220) monitor.highlight = null
         monitor.invalidate()

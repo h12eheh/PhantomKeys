@@ -8,23 +8,34 @@ data class Frame(val ms: Long, val width: Int, val height: Int, val hands: List<
                  val inferenceMs: Float, val thermal: Int, val sensorNs: Long, val rotation: Int)
 
 data class Key(val letter: Char, val x: Float, val y: Float)
-data class Layout(val x: Float, val y: Float, val pitch: Float) {
+data class Layout(val x: Float, val y: Float, val pitch: Float, val slope: Float = 0f) {
     val keys = buildList {
         listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { row, letters ->
             letters.forEachIndexed { column, c ->
-                add(Key(c, x + pitch * (column - listOf(4.25f, 4f, 3.5f)[row]), y + pitch * (row - 1)))
+                add(Key(c, x + pitch * (column - listOf(4.25f, 4f, 3.5f)[row]), y + pitch * (row - 1 + slope * (column - listOf(4.25f, 4f, 3.5f)[row]))))
             }
         }
         add(Key(' ', x, y + pitch * 2))
     }
 
+    // Use keyboard coordinates so row choice follows the calibrated hand angle.
+    private val letters = keys.filter { it.letter != ' ' }
+    fun aim(px: Float, py: Float): Char? {
+        var best = .78f * pitch
+        var letter: Char? = null
+        for (key in letters) {
+            val d = hypot(px-key.x,py-key.y)
+            if (d < best) {
+                best = d
+                letter = key.letter
+            }
+        }
+        return letter
+    }
+
     fun candidates(px: Float, py: Float): List<Char> {
-        if (abs(px - x) > pitch * 5.5 || py < y - 1.6 * pitch || py > y + 2.6 * pitch)
-            return emptyList()
-        return keys.sortedBy {
-            val dx = if (it.letter == ' ') max(abs(px - x) - 2 * pitch, 0f) else abs(px - it.x)
-            hypot(dx, py - it.y)
-        }.take(3).map { it.letter }
+        if (aim(px,py) == null) return emptyList()
+        return letters.sortedBy { hypot(px-it.x,py-it.y) }.take(3).map { it.letter }
     }
 
     companion object {
@@ -35,10 +46,12 @@ data class Layout(val x: Float, val y: Float, val pitch: Float) {
             val xs = tips.map { it.x * frame.width }
             val ys = tips.map { it.y * frame.height }
             val pitch = (xs.last() - xs.first()) / 9
+            val slope = ((ys.takeLast(4).average()-ys.take(4).average())/(6*pitch)).toFloat().coerceIn(-.45f,.45f)
+            val levels = ys.mapIndexed { i,v -> v-slope*(xs[i]-xs[0]) }
             if (pitch < frame.width / 35f || pitch > frame.width / 8f ||
-                ys.max() - ys.min() > pitch * 2 || xs.zipWithNext().any { (a,b) -> b-a < pitch * .25f })
+                levels.max() - levels.min() > pitch * 2 || xs.zipWithNext().any { (a,b) -> b-a < pitch * .25f })
                 return null
-            return Layout(xs.average().toFloat() - pitch * .5f, ys.average().toFloat(), pitch)
+            return Layout(xs.average().toFloat() - pitch * .5f, ys.average().toFloat()-pitch*.5f*slope, pitch, slope)
         }
     }
 }
@@ -53,7 +66,15 @@ data class Analysis(val motion: List<Motion>, val taps: List<Tap>)
 class Detector(private val layout: Layout, private val threshold: Float = .32f) {
     private data class Track(var time: Long, var depth: Float, var speed: Float? = null,
                              var low: Float = depth, var peak: Float = depth,
-                             var at: Long = time, var pos: Point, var lastTap: Long = -1000)
+                             var at: Long = time, var pos: Point, var lastTap: Long = -1000, var since: Long = time) {
+        fun reset(ms: Long, z: Float, point: Point) {
+            low = z
+            peak = z
+            at = ms
+            since = ms
+            pos = point
+        }
+    }
     private val tracks = mutableMapOf<Pair<String,Int>, Track>()
 
     fun process(f: Frame): Analysis {
@@ -71,30 +92,39 @@ class Detector(private val layout: Layout, private val threshold: Float = .32f) 
                 seen.add(key)
                 val id = (i+1)*4
                 val tip = p[id]
-                // MediaPipe z increases away from camera. Subtract palm depth to reduce drift.
-                val z = (tip.z - p[9].z) * f.width / layout.pitch
+                // Inactive fingers provide a reference for shared hand movement.
+                val reference = listOf(p[12].z,p[16].z,p[20].z).sorted()[1]
+                val z = (tip.z - reference) * f.width / layout.pitch
                 val t = tracks.getOrPut(key) { Track(f.ms,z,pos=tip) }
                 val dt = (f.ms - t.time) / 1000f
                 val speed = if (dt > 0 && dt <= .2f) (z - t.depth) / dt else null
                 val accel = t.speed?.let { old -> speed?.let { (it-old) / dt } }
                 motion.add(Motion(side,name,z,speed,accel,angle(p[id-2],p[id-1],tip,f)))
-                if (speed == null || z < t.low && t.peak - t.low < threshold || f.ms - t.at > 300) {
-                    t.low = z
-                    t.peak = z
-                    t.at = f.ms
-                } else if (z >= t.peak) {
-                    t.peak = z
-                    t.at = f.ms
-                    t.pos = tip
-                } else if (t.peak - z >= threshold * .45f && t.peak - t.low >= threshold) {
-                    if (t.at - t.lastTap >= 150) {
-                        val choices = layout.candidates(t.pos.x*f.width,t.pos.y*f.height)
-                        taps.add(Tap(t.at,side,name,t.peak-t.low,choices))
-                        t.lastTap = t.at
+                val limit = if (i == 0) threshold * 1.25f else threshold
+                if (i <= 1) {
+                    val travel = hypot((tip.x-t.pos.x)*f.width,(tip.y-t.pos.y)*f.height)/layout.pitch
+                    val expired = f.ms-t.at > 240 || f.ms-t.since > 360
+                    if (speed == null || expired || travel > 1.1f) {
+                        t.reset(f.ms,z,tip)
+                    } else if (t.peak-z >= limit*.45f && t.peak-t.low >= limit) {
+                        // Require a distinct downstroke and prompt reversal near the same key.
+                        val down = (t.peak-t.low)*1000/maxOf(1L,t.at-t.since)
+                        if (down >= 1.6f && speed < -.6f && travel < .75f && t.at-t.lastTap >= 150) {
+                            val choices = if (i==0) listOf(' ') else layout.candidates(
+                                (.8f*t.pos.x+.2f*tip.x)*f.width,(.8f*t.pos.y+.2f*tip.y)*f.height)
+                            if (choices.isNotEmpty()) {
+                                taps.add(Tap(t.at,side,name,t.peak-t.low,choices))
+                                t.lastTap = t.at
+                            }
+                        }
+                        t.reset(f.ms,z,tip)
+                    } else if (z <= t.low || (abs(speed)<.15f && t.peak-t.low < limit*.25f)) {
+                        t.reset(f.ms,z,tip)
+                    } else if (z > t.peak) {
+                        t.peak = z
+                        t.at = f.ms
+                        t.pos = tip
                     }
-                    t.low = z
-                    t.peak = z
-                    t.at = f.ms
                 }
                 t.time = f.ms
                 t.speed = speed
@@ -123,7 +153,7 @@ fun calibrate(frames: List<Frame>): Calibration? {
     val fits = frames.mapNotNull(Layout::fit)
     if (fits.size >= 3) {
         fun median(fn: (Layout)->Float) = fits.map(fn).sorted()[fits.size/2]
-        return Calibration(Layout(median { it.x },median { it.y },median { it.pitch }),"fitted",counts)
+        return Calibration(Layout(median { it.x },median { it.y },median { it.pitch }, median { it.slope }),"fitted",counts)
     }
     // When tips overlap or the hands are tilted, fit their overall envelope.
     val pair = frames.lastOrNull { it.hands.size == 2 }

@@ -29,12 +29,16 @@ class Monitor(context: Context) : View(context) {
         image?.let { canvas.drawBitmap(it,null,bounds,brush) }
         board?.let { layout ->
             val p = layout.pitch
+            val aim = f.hands.map { hand ->
+                val tip = hand.points[8]
+                layout.aim(tip.x*f.width,tip.y*f.height)
+            }
             brush.textSize = p*.39f
             for (key in layout.keys) {
                 val w = if(key.letter==' ') p*2.4f else p*.46f
                 val h = p*.45f
                 val hit = key.letter == highlight
-                brush.color = if (hit) mint else 0x91071220.toInt()
+                brush.color = when { hit -> mint; key.letter in aim -> 0xDE355BD6.toInt(); else -> 0x91071220.toInt() }
                 canvas.drawRoundRect(key.x-w,key.y-h,key.x+w,key.y+h,p*.1f,p*.1f,brush)
                 brush.color = if (hit) ink else Color.WHITE
                 canvas.drawText(if(key.letter==' ') "SPACE" else key.letter.uppercase(),

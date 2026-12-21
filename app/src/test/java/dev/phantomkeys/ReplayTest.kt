@@ -16,7 +16,7 @@ private class Replay(private val zip: ZipFile) {
     fun run(threshold: Float): List<String> {
         val calibration = read("calibration.json").single()
         fun value(key: String) = calibration.substringAfter("\"$key\":").substringBefore(',').substringBefore('}').toFloat()
-        val board = Layout(value("home_g_x"),value("home_y"),value("pitch_px"))
+        val board = Layout(value("home_g_x"),value("home_y"),value("pitch_px"),value("slope"))
         val landmarks = read("landmarks.csv").drop(1).groupBy { it.substringBefore(',').toLong() }
         val taps = mutableListOf<String>()
         var engine = Detector(board,threshold)

@@ -8,6 +8,10 @@ import kotlin.math.*
 data class Cue(val label: String, val seconds: Int, val expected: String? = null, val beats: Boolean = false)
 val drills = linkedMapOf(
     "Baseline" to listOf(Cue("Rest both hands",10,""),Cue("Hover and move • no taps",10,"")),
+    "Index letters" to listOf("qwertyuiop","asdfghjkl","zxcvbnm","bookkeeper").map {
+        Cue("Index only • Type once",20,it)
+    },
+    "Thumb spaces" to listOf("left","right").map { Cue("$it thumb",5,beats=true) },
     "Ten fingers" to listOf("left","right").flatMap { side -> fingers.map {
         Cue("$side $it",5,beats=true)
     }},
@@ -79,10 +83,10 @@ class Session(val mode: String, val layout: Layout, val start: Long, val calibra
             }
             file("session.json") {
                 val model = device.replace(Regex("[^A-Za-z0-9 ._-]"),"_")
-                writer.appendLine("""{"schema":1,"app":"0.1.1","model":"$model","api":$api,"mode":"$mode","elapsed_ms":$elapsed,"planned_ms":$duration,"camera":"rear","engine":"depth-v1","threshold":0.32,"mediapipe":"0.10.21","frames":${samples.size}}""")
+                writer.appendLine("""{"schema":1,"app":"0.2.0","model":"$model","api":$api,"mode":"$mode","elapsed_ms":$elapsed,"planned_ms":$duration,"camera":"rear","engine":"index-v2","threshold":0.32,"mediapipe":"0.10.21","frames":${samples.size}}""")
             }
             file("calibration.json") {
-                writer.appendLine("""{"method":"${calibration?.method ?: "fixture"}","frames_by_hand_count":${calibration?.counts ?: emptyList<Int>()},"home_g_x":${layout.x},"home_y":${layout.y},"pitch_px":${layout.pitch}}""")
+                writer.appendLine("""{"slope":${layout.slope},"method":"${calibration?.method ?: "fixture"}","frames_by_hand_count":${calibration?.counts ?: emptyList<Int>()},"home_g_x":${layout.x},"home_y":${layout.y},"pitch_px":${layout.pitch}}""")
             }
             file("frames.csv") {
                 row("ms","sensor_ns","width","height","rotation","hands","inference_ms","thermal_status","cue_start_ms")

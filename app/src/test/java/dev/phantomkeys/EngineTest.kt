@@ -34,7 +34,7 @@ class EngineTest {
         assertEquals(board,Layout.fit(frame(0)))
         assertNull(Layout.fit(frame(0).copy(hands=emptyList())))
         assertEquals('f',board.candidates(260f,180f).first())
-        assertEquals(' ',board.candidates(300f,260f).first())
+        assertTrue(board.candidates(300f,260f).isEmpty())
         assertTrue(board.candidates(5f,0f).isEmpty())
     }
 
