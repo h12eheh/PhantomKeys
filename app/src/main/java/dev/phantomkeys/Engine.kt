@@ -114,3 +114,25 @@ class Detector(private val layout: Layout, private val threshold: Float = .32f) 
         return acos(cos.coerceIn(-1f,1f)) * 180f / PI.toFloat()
     }
 }
+
+data class Calibration(val board: Layout, val method: String, val counts: List<Int>)
+
+fun calibrate(frames: List<Frame>): Calibration? {
+    val last = frames.lastOrNull() ?: return null
+    val counts = (0..2).map { n -> frames.count { it.hands.size == n } }
+    val fits = frames.mapNotNull(Layout::fit)
+    if (fits.size >= 3) {
+        fun median(fn: (Layout)->Float) = fits.map(fn).sorted()[fits.size/2]
+        return Calibration(Layout(median { it.x },median { it.y },median { it.pitch }),"fitted",counts)
+    }
+    // When tips overlap or the hands are tilted, fit their overall envelope.
+    val pair = frames.lastOrNull { it.hands.size == 2 }
+    val w = last.width.toFloat()
+    val h = last.height.toFloat()
+    if (pair == null) return Calibration(Layout(w*.46f,h*.44f,minOf(w/13,h/5)),"default",counts)
+    val tips = pair.hands.flatMap { hand -> listOf(8,12,16,20).map { hand.points[it] } }
+    val pitch = ((tips.maxOf { it.x }-tips.minOf { it.x })*w/9).coerceIn(w/50,w/9)
+    val x = tips.map { it.x }.average().toFloat()*w-pitch*.5f
+    val y = tips.map { it.y }.average().toFloat()*h
+    return Calibration(Layout(x,y,pitch),"approximate",counts)
+}

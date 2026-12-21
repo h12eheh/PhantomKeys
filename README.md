@@ -8,7 +8,7 @@ Can a phone read two hands typing on a bare table? PhantomKeys is a camera-only 
 
 1. Install the debug APK on an ARM64 phone running Android 10 or newer. Allow camera access. The app runs in landscape.
 2. Use a stable mount with the rear camera above the table, looking down from your side. The screen should show your wrists at the bottom and fingertips pointing up. Keep both hands fully in frame in even light.
-3. Choose **Baseline** and tap **Calibrate & start**. You have five seconds to put your fingers on imaginary A S D F and J K L ; keys. Leave room for G and H between the index fingers. Hold still for the last 1.5 seconds. If calibration fails, separate fingers slightly, level the camera and move the hands closer to the center.
+3. Choose **Baseline** and tap **Calibrate & start**. You have five seconds to put your fingers on imaginary A S D F and J K L ; keys. Leave room for G and H between the index fingers. Hold still for the last three seconds. Check the live hand count. If both hands appear but the fingertips overlap, the app can use an approximate grid. If it never sees both hands together, a default grid allows diagnostic recording. In either fallback, disregard key guesses and export the baseline so tracking can be checked. If no camera frames arrive, wait for the preview and retry.
 4. Rest for ten seconds, then hover and move for ten seconds without tapping. Ignore the three-second preparation windows. Every guessed tap during the two active windows is a potential false positive.
 5. Tap **Export ZIP** and choose a local folder such as Downloads. Export before another run or leaving the app. Stopping early preserves partial results in memory. Backgrounding stops an active drill. Closing the app or Android reclaiming it can lose unsaved data.
 6. Repeat with **Ten fingers**. Tap once as each number appears, five times per finger. Repeat with **Home row**. Save a separate ZIP for each drill.
@@ -39,7 +39,7 @@ The APK needs camera permission. It has no internet or microphone permission, sa
 | File | Schema 1 contents |
 | --- | --- |
 | `session.json` | Device model, API, camera, model runtime, algorithm version, elapsed and planned time |
-| `calibration.json` | G center and key pitch in rotated image pixels |
+| `calibration.json` | Grid method, calibration frame counts ordered by zero, one and two visible hands, G center and key pitch in rotated image pixels |
 | `frames.csv` | Relative analysis start in ms, camera timestamp in ns, size, rotation, hand count including zero, inference time, Android thermal status and cue ID |
 | `landmarks.csv` | Frame ms, within-frame slot, handedness label/score and 21 MediaPipe x/y/z landmarks per visible hand. X/Y are normalized to frame size. Z is relative to the wrist, roughly scaled like x. |
 | `motion.csv` | Side, finger, relative depth in pitches, speed and acceleration per second and second squared, distal angle in degrees |

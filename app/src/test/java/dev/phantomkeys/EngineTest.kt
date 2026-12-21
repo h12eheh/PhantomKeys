@@ -18,6 +18,18 @@ class EngineTest {
         return Frame(ms,640,480,hands,12f,0,ms*1000000,0)
     }
 
+    @Test fun calibrationNeverBlocksLiveFrames() {
+        assertNull(calibrate(emptyList()))
+        val empty = frame(0).copy(hands=emptyList())
+        val one = frame(0).copy(hands=frame(0).hands.take(1))
+        assertEquals("default",calibrate(listOf(empty,one))!!.method)
+        val crowded = frame(0).copy(hands=List(2) { frame(0).hands.first() })
+        val approx = calibrate(listOf(empty,one,crowded))!!
+        assertEquals("approximate",approx.method)
+        assertEquals(listOf(1,1,1),approx.counts)
+        assertEquals(board,calibrate(List(4) { frame(0) })!!.board)
+    }
+
     @Test fun fitAndMap() {
         assertEquals(board,Layout.fit(frame(0)))
         assertNull(Layout.fit(frame(0).copy(hands=emptyList())))

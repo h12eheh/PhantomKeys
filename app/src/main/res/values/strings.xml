@@ -7,11 +7,13 @@
     <string name="initial_raw">Raw keys   —</string>
     <string name="raw">Raw   %1$s</string>
     <string name="hold">Hold ASDF and JKL;\nCalibrating   %1$d</string>
-    <string name="adjust">Show both hands with fingers apart. Try again.</string>
+    <string name="adjust">No camera frames received. Wait for live video and retry.</string>
     <string name="cancelled">Calibration cancelled</string>
     <string name="summary">%1$d frames • %2$d%% both hands\n%3$d possible taps • Export to keep</string>
     <string name="beat">%1$s   •   TAP %2$d / 5</string>
     <string name="timed">%1$s   %2$ds</string>
     <string name="target">%1$s\n%2$s</string>
     <string name="stats">%1$d/2 hands   •   %2$d fps   •   %3$d ms</string>
+    <string name="default_grid">Default grid • Tracking incomplete. Export for diagnosis.</string>
+    <string name="estimate">Approximate grid • Key guesses may be off</string>
 </resources>

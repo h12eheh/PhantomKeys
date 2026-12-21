@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private var completed: Session? = null
     private var elapsed = 0L
     private var calibrating = 0L
-    private val fits = mutableListOf<Layout>()
+    private val calibrationFrames = mutableListOf<Frame>()
     private var lastFrame = 0L
     private var fps = 0f
     private var lastHit = 0L
@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun begin() {
-        fits.clear()
+        calibrationFrames.clear()
         monitor.board = null
         calibrating = now()+5000
         raw.text = getString(R.string.initial_raw)
@@ -215,8 +215,8 @@ class MainActivity : ComponentActivity() {
             getString(R.string.stats,f.hands.size,fps.roundToInt(),f.inferenceMs.roundToInt())
         monitor.image = bitmap
         monitor.frame = f
-        if (calibrating > 0 && f.ms in calibrating-1500..calibrating) {
-            Layout.fit(f)?.let { fits.add(it) }
+        if (calibrating > 0 && f.ms in calibrating-3000..calibrating) {
+            calibrationFrames.add(f)
         }
         val s = current
         if (s != null) {
@@ -225,7 +225,11 @@ class MainActivity : ComponentActivity() {
                 monitor.highlight = it.candidates.firstOrNull()
                 lastHit = now()
             }
-            raw.text = getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
+            raw.text = when (s.calibration?.method) {
+                "default" -> getString(R.string.default_grid)
+                "approximate" -> getString(R.string.estimate)
+                else -> getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
+            }
         }
         if(now()-lastHit>220) monitor.highlight = null
         monitor.invalidate()
@@ -241,13 +245,12 @@ class MainActivity : ComponentActivity() {
                 prompt.text = getString(R.string.hold,(left+999)/1000)
                 if(left<=0) {
                     calibrating = 0
-                    if (fits.size < 3) {
+                    val result = calibrate(calibrationFrames)
+                    if (result == null) {
                         prompt.text = getString(R.string.adjust)
                     } else {
-                        fun median(fn: (Layout)->Float) = fits.map(fn).sorted()[fits.size/2]
-                        val layout = Layout(median { it.x },median { it.y },median { it.pitch })
-                        monitor.board = layout
-                        current = Session(selection,layout,t)
+                        monitor.board = result.board
+                        current = Session(selection,result.board,t,result)
                         completed = null
                         unsaved = false
                     }
