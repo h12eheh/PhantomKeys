@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
             prompt.text=when {
                 !valid -> "Try again • Tap Q in preview"
                 next!=null -> "Tap the center of $next in the preview"
-                else -> "Check borders. Press SPACE on the connected keyboard."
+                else -> "Check borders • Tap Start for unplugged cues"
             }
             if(next==null) mode.text="Scan gaps / reset borders"
             controls()
@@ -135,14 +135,14 @@ class MainActivity : ComponentActivity() {
             progressTintList = android.content.res.ColorStateList.valueOf(mint)
             panel.addView(this,-1,dp(8))
         }
-        raw = label("Connect USB or Bluetooth keyboard",14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
+        raw = label("Unplugged • Press Space only if connected",14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
         action = button("Start training",true) {
             when {
                 failed -> recreate()
                 current != null -> stop()
                 !simulated && capture == null -> requestCamera()
                 monitor.board.next!=null -> return@button
-                !verified -> return@button
+
                 unsaved -> AlertDialog.Builder(this).setTitle("Replace unsaved session?")
                     .setMessage("Export first to keep the previous session.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Replace") { _,_ -> begin() }.show()
@@ -201,7 +201,7 @@ class MainActivity : ComponentActivity() {
             busy -> "Stop"
             else -> "Start training"
         }
-        action.isEnabled = !exporting && (failed || busy || (verified && monitor.board.next==null && (simulated || capture != null)))
+        action.isEnabled = !exporting && (failed || busy || (monitor.board.next==null && (simulated || capture != null)))
         mode.isEnabled = !busy && !exporting
         save.isEnabled = !busy && !exporting && completed != null
         for (b in listOf(action,mode,save)) b.alpha = if(b.isEnabled) 1f else .45f
@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
     private fun begin() {
         completed = null
         unsaved = false
-        current = Session(now(),monitor.board.csv())
+        current = Session(now(),monitor.board.csv(),!verified)
         prompt.text = "Rest both hands"
         controls()
     }
@@ -264,7 +264,23 @@ class MainActivity : ComponentActivity() {
         override fun run() {
             val t = now()
             current?.let { s ->
+                s.guide(t,recentHands()>0)
                 if(t>=s.finishAt || s.frames.size>=16000 || t-s.start>=900000) stop() else {
+                    if(s.guided) {
+                        val click=s.phase=="CLICK"
+                        val key=if(s.expected==' ') "SPACE" else s.expected.toString()
+                        monitor.target=if(click || s.phase=="HOVER") s.expected else null
+                        prompt.setTextColor(if(click) ink else Color.WHITE)
+                        prompt.setBackgroundColor(if(click) mint else ink)
+                        prompt.text=when(s.phase) {
+                            "HOVER" -> "HOVER   $key"
+                            "CLICK" -> "CLICK   $key   once"
+                            "REST" -> "Release and rest"
+                            "WAIT" -> "Show hands to resume"
+                            else -> "Move without pressing"
+                        }
+                        raw.text="Key ${s.cursor+1}/${s.target.length} • Index / thumb for space"
+                    } else {
                     monitor.target=if(t>=s.typing) s.expected else null
                     val tracked=recentHands()
                     prompt.text=when {
@@ -276,6 +292,7 @@ class MainActivity : ComponentActivity() {
                     raw.text=when {
                         t<s.typing -> "Next • Index fingers + thumbs for space"
                         else -> "${s.cursor}/${s.target.length}   Next  ${if(s.expected==' ') "SPACE" else s.expected ?: "✓"}  •  Last  ${s.strokes.lastOrNull{it.down}?.key?.let{if(it==' ') "SPACE" else it.toString()} ?: "–"}"
+                    }
                     }
                     progress.progress=s.cursor*1000/s.target.length
                 }

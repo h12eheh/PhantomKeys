@@ -5,6 +5,18 @@ import java.io.*
 import java.util.zip.*
 
 class SessionTest {
+    @Test fun unplugged() {
+        val s=Session(0,"layout",true)
+        s.guide(5000,false)
+        assertEquals("WAIT",s.phase)
+        s.guide(5200,true)
+        assertEquals("HOVER",s.phase)
+        s.guide(6800,true)
+        assertEquals("CLICK",s.phase)
+        for(i in 1..300) s.guide(6800L+i*2000L,true)
+        assertTrue(s.complete)
+        assertEquals(84,s.cues.count { it.contains(",CLICK,") })
+    }
     @Test fun fullRun() {
         val s=Session(100,"key,x,y")
         s.key(110,'A',true,2)
