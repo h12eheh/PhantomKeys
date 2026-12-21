@@ -1,0 +1,8 @@
+dependencyResolutionManagement {
+    repositories {
+        google { content { includeGroupByRegex "androidx.*"; includeGroupByRegex "com\\.android.*"; includeGroupByRegex "com\\.google\\.(android|mediapipe|firebase|testing).*" } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'PhantomKeys'
+include ':app'

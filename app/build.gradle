@@ -1,0 +1,49 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace 'dev.phantomkeys'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.phantomkeys'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    androidResources { noCompress 'task' }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.camera:camera-camera2:1.4.2'
+    implementation 'androidx.camera:camera-lifecycle:1.4.2'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.21'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Fetch only on the build machine. Android receives a complete offline asset.
+def model = file('src/main/assets/hand_landmarker.task')
+def handModel = tasks.register('prepareHandModel') {
+    def digest = 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1'
+    inputs.property('sha256', digest)
+    outputs.file(model)
+    doLast {
+        def source = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+        def sha = { f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        if (model.exists() && sha(model) == digest) return
+        if (gradle.startParameter.offline) throw new GradleException('Missing or invalid model. Build once online.')
+        def tmp = new File(temporaryDir, 'model.task')
+        new URL(source).withInputStream { stream -> tmp.withOutputStream { it << stream } }
+        if (sha(tmp) != digest) throw new GradleException('Unexpected hand model checksum')
+        model.parentFile.mkdirs()
+        java.nio.file.Files.copy(tmp.toPath(), model.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+tasks.named('preBuild').configure { dependsOn(handModel) }

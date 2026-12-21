@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+*.apk
+*.jks
+*.keystore
+*.zip
+*.csv
+*.mp4
+sessions/
+app/src/main/assets/*.task
