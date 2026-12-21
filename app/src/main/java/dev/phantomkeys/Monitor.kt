@@ -9,6 +9,7 @@ val slate = Color.rgb(153,173,198)
 val ink = Color.rgb(12,17,26)
 
 class Monitor(context: Context) : View(context) {
+    private val bounds = Rect()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
@@ -24,7 +25,8 @@ class Monitor(context: Context) : View(context) {
         canvas.translate((width-scale*f.width)/2,(height-scale*f.height)/2)
         canvas.scale(scale,scale)
         canvas.clipRect(0,0,f.width,f.height)
-        image?.let { canvas.drawBitmap(it,null,Rect(0,0,f.width,f.height),brush) }
+        bounds.set(0,0,f.width,f.height)
+        image?.let { canvas.drawBitmap(it,null,bounds,brush) }
         board?.let { layout ->
             val p = layout.pitch
             brush.textSize = p*.39f

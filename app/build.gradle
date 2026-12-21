@@ -18,6 +18,7 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     androidResources { noCompress 'task' }
+    testOptions { unitTests.includeAndroidResources = true }
 }
 
 dependencies {
@@ -26,6 +27,7 @@ dependencies {
     implementation 'androidx.camera:camera-lifecycle:1.4.2'
     implementation 'com.google.mediapipe:tasks-vision:0.10.21'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
 }
 
 // Fetch only on the build machine. Android receives a complete offline asset.

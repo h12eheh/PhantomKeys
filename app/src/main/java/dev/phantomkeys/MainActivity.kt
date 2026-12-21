@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) startCamera() else {
-            prompt.text = "Allow Camera in app settings, then retry."
-            action.text = "Retry camera"
+            prompt.text = getString(R.string.camera_denied)
+            action.text = getString(R.string.retry_camera)
             action.isEnabled = true
         }
     }
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null || s == null) return@registerForActivityResult
         exporting = true
         controls()
-        prompt.text = "Writing session…"
+        prompt.text = getString(R.string.writing)
         val length = elapsed
         worker.execute {
             val result = runCatching {
@@ -115,11 +115,11 @@ class MainActivity : ComponentActivity() {
         }
         label("PhantomKeys",22f,Color.WHITE).typeface = Typeface.DEFAULT_BOLD
         info = label(if(simulated) "SIMULATED" else "Starting rear camera…",12f,slate)
-        mode = button("Drill   /   $selection   ▾") {
+        mode = button(getString(R.string.drill,selection)) {
             val names = drills.keys.toTypedArray()
             AlertDialog.Builder(this).setTitle("Choose a drill").setItems(names) { _,i ->
                 selection = names[i]
-                mode.text = "Drill   /   $selection   ▾"
+                mode.text = getString(R.string.drill,selection)
             }.show()
         }
         prompt = label("Mount above both hands. Start, then rest on ASDF and JKL;",16f,Color.WHITE)
@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
             progressTintList = android.content.res.ColorStateList.valueOf(mint)
             panel.addView(this,-1,dp(8))
         }
-        raw = label("Raw keys   —",14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
+        raw = label(getString(R.string.initial_raw),14f,mint).apply { typeface=Typeface.MONOSPACE; maxLines=2 }
         action = button("Calibrate & start",true) {
             when {
                 failed -> recreate()
@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
         android.util.Log.e("PhantomKeys","Capture failed",e)
         stop()
         failed = true
-        prompt.text = "Camera or tracker failed • ${e.javaClass.simpleName}"
+        prompt.text = getString(R.string.failed,e.javaClass.simpleName)
         controls()
     }
 
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
         fits.clear()
         monitor.board = null
         calibrating = now()+5000
-        raw.text = "Raw keys   —"
+        raw.text = getString(R.string.initial_raw)
         controls()
     }
 
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
         if (dt in 1..1000) fps = .85f*fps + .15f*1000/dt
         lastFrame = f.ms
         info.text = if(simulated) "SIMULATED  /  UI test only" else
-            "${f.hands.size}/2 hands   •   ${fps.roundToInt()} fps   •   ${f.inferenceMs.roundToInt()} ms"
+            getString(R.string.stats,f.hands.size,fps.roundToInt(),f.inferenceMs.roundToInt())
         monitor.image = bitmap
         monitor.frame = f
         if (calibrating > 0 && f.ms in calibrating-1500..calibrating) {
@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
                 monitor.highlight = it.candidates.firstOrNull()
                 lastHit = now()
             }
-            raw.text = "Raw   " + s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" }
+            raw.text = getString(R.string.raw,s.raw.takeLast(24).toString().replace(' ','·').ifEmpty { "—" })
         }
         if(now()-lastHit>220) monitor.highlight = null
         monitor.invalidate()
@@ -238,11 +238,11 @@ class MainActivity : ComponentActivity() {
             if(calibrating>0) {
                 val left = calibrating-t
                 progress.progress = 1000-(left/5).toInt()
-                prompt.text = "Hold ASDF and JKL;\nCalibrating   ${(left+999)/1000}"
+                prompt.text = getString(R.string.hold,(left+999)/1000)
                 if(left<=0) {
                     calibrating = 0
                     if (fits.size < 3) {
-                        prompt.text = "Show both hands with fingers apart. Try again."
+                        prompt.text = getString(R.string.adjust)
                     } else {
                         fun median(fn: (Layout)->Float) = fits.map(fn).sorted()[fits.size/2]
                         val layout = Layout(median { it.x },median { it.y },median { it.pitch })
@@ -261,9 +261,9 @@ class MainActivity : ComponentActivity() {
                 if (step == null) stop() else {
                     val cue = step.cue
                     val beat = ms-step.start
-                    val text = if (cue.beats) "${cue.label}   •   TAP ${1+beat/1000} / 5"
-                        else "${cue.label}   ${(step.end-ms+999)/1000}s"
-                    prompt.text = text + (cue.expected?.let { "\n$it" } ?: "")
+                    val text = if (cue.beats) getString(R.string.beat,cue.label,1+beat/1000)
+                        else getString(R.string.timed,cue.label,(step.end-ms+999)/1000)
+                    prompt.text = cue.expected?.takeIf { it.isNotEmpty() }?.let { getString(R.string.target,text,it) } ?: text
                     prompt.setTextColor(if(cue.beats && beat%1000<300) mint else Color.WHITE)
                 }
             }
@@ -272,7 +272,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stop() {
-        if(calibrating>0) prompt.text = "Calibration cancelled"
+        if(calibrating>0) prompt.text = getString(R.string.cancelled)
         calibrating = 0
         current?.let { s ->
             elapsed = minOf(now()-s.start,s.duration)
@@ -282,7 +282,7 @@ class MainActivity : ComponentActivity() {
             prompt.setTextColor(Color.WHITE)
             val n = s.samples.size
             val both = s.samples.count { it.frame.hands.size==2 }
-            prompt.text = "${n} frames • ${100*both/maxOf(n,1)}% both hands\n${s.samples.sumOf { it.analysis.taps.size }} possible taps • Export to keep"
+            prompt.text = getString(R.string.summary,n,100*both/maxOf(n,1),s.samples.sumOf { it.analysis.taps.size })
         }
         controls()
     }
